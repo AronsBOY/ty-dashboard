@@ -6,7 +6,7 @@ import { LayoutDashboard, Building2, Calendar, Database, Download, Upload, MapPi
 // --- 雲端資料庫 (Firebase) 模組載入 ---
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
-import { getFirestore, doc, setDoc, onSnapshot } from 'firebase/firestore';
+import { getFirestore, doc, setDoc, onSnapshot, collection, getDocFromServer, runTransaction } from 'firebase/firestore';
 
 // --- 專屬雲端金鑰 (Vercel 部署用) ---
 // 解決 Vercel 環境變數遮蔽問題，直接於此注入您的 Firebase 金鑰：
@@ -349,7 +349,98 @@ const INITIAL_DATA = [
   { id: '159', district: '復興區', name: '霞雲國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '公路局', budgetAmount: 400, startDate: '2025/01/15', endDate: '2025/02/26', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
 ];
 
+
+function buildPreview(current,{items,areas}) {
+  const aliases={'義民公幼公托館(義民社福館)':'義民公幼','文青國中':'文青國中小','埔頂國小(用地科拓寬案)':'埔頂國小','桃園國小2期(民族路側)':'桃園國小','龍潭高中\\(同雙龍)':'龍潭高中','羅浮附幼園':'羅浮附幼'}
+  const date=(s,fallback)=>{
+    const m=s.match(/^(\d{3,4})\/(\d{1,2})\/(\d{1,2})$/)
+    if(!m)return fallback||''
+    const y=Number(m[1])
+    return [y<1000?y+1911:y,m[2].padStart(2,'0'),m[3].padStart(2,'0')].join('/')
+  }
+  const used=new Set(), keys=new Set(), changes=[]
+  if(!items.length || areas.length!==13 || !DISTRICTS.every(d=>areas.some(([n,t,c])=>n+'區'===d && Number.isInteger(t)&&Number.isInteger(c)&&t>=c&&c>=0)))throw Error('行政區統計不完整')
+  const next=items.map(([district,name,no,count,stage,raw,b1,b2,plan,agency,start,end,light,shelter])=>{
+    const status=stage==='暫緩中'?'暫緩':stage
+    if(!DISTRICTS.includes(district)||!name||!no||keys.has(no)||!['已完工','施工中','規劃中','暫緩'].includes(status)||!['計入','不計入'].includes(count))throw Error('請檢查項次或進度 '+no)
+    keys.add(no)
+    const candidates=current.filter(p=>!used.has(p.id)&&p.district===district&&(p.name===name||p.name===aliases[name]))
+    const match=candidates.find(p=>p.sheetNo===no)||candidates.find(p=>!p.sheetNo && (name!=='觀音國小'||no==='觀音4-1'))
+    const old=match||{id:'gs-'+no,level:determineLevel(name),features:{pole:false,pickup:false,light:false,shelter:false},source:[],scheduleMonth:'',isExcluded:false,isNotApproved:false,shelterCost:0,shelterLength:0}
+    if(used.has(old.id))throw Error('識別碼重複 '+no)
+    used.add(old.id)
+    let budgetAmount=old.budgetAmount||0
+    if(raw && !['-','–'].includes(raw)){
+      const num=Number(raw.replace(/^NT\$/,'').replace(/,/g,''))
+      if(!Number.isFinite(num)||num<0)throw Error('經費格式錯誤 '+no)
+      if(Math.round(budgetAmount)!==num)budgetAmount=num
+    }
+    const p={...old,name,district,status,budgetAmount,sheetNo:no,sheetCount:count,budgetSource1:b1||old.budgetSource1||'',
+      budgetSource2:b2==='交通部'?'公路局':b2==='桃園市政府'?plan||old.budgetSource2||'':b2||old.budgetSource2||'',
+      agency:agency||old.agency||'',startDate:date(start,old.startDate),endDate:date(end,old.endDate),
+      features:{...old.features,...(light==='有'||light==='Y'?{light:true}:{}),...(shelter==='有'||shelter==='Y'?{shelter:true}:{})}}
+    const fields={name:'校名',status:'進度',budgetAmount:'萬元',budgetSource1:'來源',budgetSource2:'預算',agency:'權責',startDate:'開工',endDate:'完工',sheetCount:'計入完成數'}
+    const diff=Object.keys(fields).filter(k=>old[k]!==p[k]).map(k=>fields[k]+' '+(old[k]||'—')+' → '+(p[k]||'—'))
+    if(old.features.light!==p.features.light||old.features.shelter!==p.features.shelter)diff.push('設施更新')
+    if(!match||diff.length)changes.push(no+' '+name+'　'+(match?diff.join('、'):'新增 '+status))
+    return p
+  })
+  const unmatched=current.filter(p=>!used.has(p.id))
+  if(unmatched.length)throw Error('為避免覆蓋，請先核對未配對案件：'+unmatched.map(p=>p.district+p.name).join('、'))
+  return {next,changes,areas}
+}
+function CorridorSync({user,projects}) {
+  const [preview,setPreview]=useState(null)
+  const [busy,setBusy]=useState(false)
+  const [message,setMessage]=useState('')
+  async function sync(save){
+    setBusy(true)
+    setMessage('')
+    try{
+      const response=await fetch('/api/corridors',{cache:'no-store'})
+      if(!response.ok)throw Error('總表讀取失敗，請確認 Google 試算表分享設定與欄位。')
+      const data=await response.json()
+      const ref=doc(db,'artifacts',appId,'public','data','taoyuan_db','main_data')
+      if(!save){
+        const snap=await getDocFromServer(ref)
+        const current=snap.data().projects
+        const result=buildPreview(current,data)
+        setPreview({...result,original:JSON.stringify(current),source:JSON.stringify(data)})
+        return
+      }
+      if(preview.source!==JSON.stringify(data))throw Error('總表已變動，請重新預覽')
+      const backup=doc(collection(db,'artifacts',appId,'public','data','taoyuan_db'))
+      const time=new Date().toLocaleString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'})
+      await runTransaction(db,async tx=>{
+        const current=(await tx.get(ref)).data()
+        if(JSON.stringify(current.projects)!==preview.original)throw Error('雲端資料已變動，請重新預覽')
+        const log={time,user:user.uid,action:'同步通學廊道 '+preview.next.length+' 筆，備份 '+backup.id}
+        tx.set(backup,current)
+        tx.update(ref,{projects:preview.next,logs:[log,...(current.logs||[])].slice(0,200),sheetSummary:{areas:data.areas.map(([district,total,done])=>({district,total,done})),time}})
+      })
+      setPreview(null)
+      setMessage('已同步 '+preview.next.length+' 筆，原資料已備份')
+    }catch(e){setPreview(null);setMessage(e.message)}
+    finally{setBusy(false)}
+  }
+  return <>
+    <button className="bg-teal-700 text-white rounded-lg px-3 py-1.5 text-sm font-bold" disabled={busy||!user} onClick={()=>sync(false)}>{busy?'比對中…':'同步總表'}</button>
+    {(preview||message)&&<div role="dialog" aria-label="同步總表" style={{position:'fixed',inset:0,zIndex:9999,background:'#0f172a80',display:'grid',placeItems:'center',whiteSpace:'normal'}}>
+      <div style={{width:'min(760px,94vw)',background:'white',color:'#163045',padding:24,borderRadius:16,maxHeight:'90vh',overflow:'auto'}}>
+        <h2 className="font-bold text-xl mb-3">通學廊道｜Google 試算表同步</h2>
+        {message||<><p>雲端 {projects.length} 筆 → 總表 {preview.next.length} 筆，新增 {preview.next.length-projects.length} 筆，已完工 {preview.next.filter(p=>p.status==='已完工').length} 筆</p>
+        <p>彙整錄案 {preview.areas.reduce((n,r)=>n+r[1],0)} 所，彙整完工 {preview.areas.reduce((n,r)=>n+r[2],0)} 所，明細完工且計入 {preview.next.filter(p=>p.status==='已完工'&&p.sheetCount==='計入').length} 筆。</p>
+        <p className="my-2 text-sm">保留排程、手動排除與雨遮經費。空白欄位及不完整日期沿用舊值。確認後同時備份原資料。</p>
+        <div style={{maxHeight:'44vh',overflow:'auto'}}>{preview.changes.map((s,i)=><p className="border-b py-2 text-sm" key={i}>{s}</p>)}</div></>}
+        <button disabled={busy} className="p-3" onClick={()=>{setPreview(null);setMessage('')}}>關閉</button>
+        {preview&&<button disabled={busy} className="rounded-lg bg-teal-700 text-white p-2" onClick={()=>sync(true)}>{busy?'同步中…':'備份並確認同步'}</button>}
+      </div>
+    </div>}
+  </>
+}
+
 export default function App() {
+  const [summary,setSummary]=useState(null)
   const [activeTab, setActiveTab] = useState('dashboard');
   
   // --- 圖片上傳自動壓縮處理器 ---
@@ -500,7 +591,7 @@ export default function App() {
             shelterLength: p.shelterLength || 0,
             shelterCost: p.shelterCost || 0
         }));
-        setProjects(safeProjects);
+        setSummary(data.sheetSummary || null);setProjects(safeProjects);
         setAuditLogs(data.logs || []);
       } else {
         // 資料庫為空，初始化資料
@@ -1131,6 +1222,12 @@ export default function App() {
   const renderDashboard = () => (
     <div className="space-y-6 animate-fade-in pb-20">
       {renderBlock1Overview()}
+      {summary&&<section className="bg-white rounded-xl shadow p-5 mb-5 border-l-4 border-teal-600">
+<h2 className="font-bold text-lg text-teal-800">通學廊道總表｜實際錄案 {summary.areas.reduce((s,a)=>s+a.total,0)} 所　實際完工 {summary.areas.reduce((s,a)=>s+a.done,0)} 所</h2>
+<p className="text-sm my-2">同步時間 {summary.time}（臺灣）｜下方統計依網站歸戶規則另計</p>
+<details><summary className="cursor-pointer">各區彙整與明細差異（完工且計入）</summary>
+{summary.areas.map(a=>{const n=projects.filter(p=>p.district===a.district+'區'&&p.sheetCount==='計入'&&p.status==='已完工').length
+return <p key={a.district} className={n===a.done?'text-gray-600':'text-amber-700 font-bold'}>{a.district}區　錄案 {a.total} 所　彙整完工 {a.done} 所　明細 {n} 筆</p>})}</details></section>}
       {renderBlock1ActualStats()}
       {renderBlock2PieCharts()}
       {renderBlock3DistrictCards()}
@@ -1741,7 +1838,7 @@ export default function App() {
                 <span className="ml-4 bg-pink-50 text-pink-700 px-3 py-1 rounded-full text-xs font-bold border border-pink-100 flex items-center shadow-sm"><Calendar className="w-3 h-3 mr-1"/> {currentDate}</span>
             </div>
             <div className="flex items-center space-x-3">
-                {/* --- 新增：更新儲存按鈕 --- */}
+                <CorridorSync user={user} projects={projects}/>
                 <button onClick={handleForceSync} disabled={isSyncing} className={`flex items-center px-4 py-1.5 rounded-lg shadow-md transition-all text-sm font-bold ${isSyncing ? 'bg-indigo-400 text-white cursor-wait' : 'bg-indigo-600 text-white hover:bg-indigo-700 hover:shadow-lg hover:-translate-y-0.5 shadow-indigo-500/30'}`}>
                     <RefreshCw className={`w-4 h-4 mr-2 ${isSyncing ? 'animate-spin' : ''}`}/>
                     {isSyncing ? '儲存同步中...' : '更新儲存'}
