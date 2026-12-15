@@ -369,11 +369,11 @@ function buildPreview(current,{items,areas}) {
     const old=match||{id:'gs-'+no,level:determineLevel(name),features:{pole:false,pickup:false,light:false,shelter:false},source:[],scheduleMonth:'',isExcluded:false,isNotApproved:false,shelterCost:0,shelterLength:0}
     if(used.has(old.id))throw Error('識別碼重複 '+no)
     used.add(old.id)
-    let budgetAmount=old.budgetAmount||0
+    let budgetAmount=0
     if(raw && !['-','–'].includes(raw)){
       const num=Number(raw.replace(/^NT\$/,'').replace(/,/g,''))
       if(!Number.isFinite(num)||num<0)throw Error('經費格式錯誤 '+no)
-      if(Math.round(budgetAmount)!==num)budgetAmount=num
+      budgetAmount=Math.round(old.budgetAmount)===num ? old.budgetAmount : num
     }
     const p={...old,name,district,status,budgetAmount,sheetNo:no,sheetCount:count,budgetSource1:b1||old.budgetSource1||'',
       budgetSource2:b2==='交通部'?'公路局':b2==='桃園市政府'?plan||old.budgetSource2||'':b2||old.budgetSource2||'',
@@ -428,9 +428,9 @@ function CorridorSync({user,projects}) {
     {(preview||message)&&<div role="dialog" aria-label="同步總表" style={{position:'fixed',inset:0,zIndex:9999,background:'#0f172a80',display:'grid',placeItems:'center',whiteSpace:'normal'}}>
       <div style={{width:'min(760px,94vw)',background:'white',color:'#163045',padding:24,borderRadius:16,maxHeight:'90vh',overflow:'auto'}}>
         <h2 className="font-bold text-xl mb-3">通學廊道｜Google 試算表同步</h2>
-        {message||<><p>雲端 {projects.length} 筆 → 總表 {preview.next.length} 筆，新增 {preview.next.length-projects.length} 筆，已完工 {preview.next.filter(p=>p.status==='已完工').length} 筆</p>
+        {message||<><p>雲端 {projects.length} 筆 → 總表 {preview.next.length} 筆，新增 {preview.next.length-projects.length} 筆，已完工 {preview.next.filter(p=>p.status==='已完工').length} 筆，總經費 {Number(preview.next.reduce((s,p)=>s+Number(p.budgetAmount),0).toFixed(2)).toLocaleString()} 萬元</p>
         <p>彙整錄案 {preview.areas.reduce((n,r)=>n+r[1],0)} 所，彙整完工 {preview.areas.reduce((n,r)=>n+r[2],0)} 所，明細完工且計入 {preview.next.filter(p=>p.status==='已完工'&&p.sheetCount==='計入').length} 筆。</p>
-        <p className="my-2 text-sm">保留排程、手動排除與雨遮經費。空白欄位及不完整日期沿用舊值。確認後同時備份原資料。</p>
+        <p className="my-2 text-sm">保留排程、手動排除與雨遮經費。總表空白經費以零列帳，避免重複加總。未填日期沿用舊值。確認後同時備份原資料。</p>
         <div style={{maxHeight:'44vh',overflow:'auto'}}>{preview.changes.map((s,i)=><p className="border-b py-2 text-sm" key={i}>{s}</p>)}</div></>}
         <button disabled={busy} className="p-3" onClick={()=>{setPreview(null);setMessage('')}}>關閉</button>
         {preview&&<button disabled={busy} className="rounded-lg bg-teal-700 text-white p-2" onClick={()=>sync(true)}>{busy?'同步中…':'備份並確認同步'}</button>}
