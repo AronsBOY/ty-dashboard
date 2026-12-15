@@ -6,7 +6,7 @@ import { LayoutDashboard, Building2, Calendar, Database, Download, Upload, MapPi
 // --- 雲端資料庫 (Firebase) 模組載入 ---
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
-import { getFirestore, doc, setDoc, onSnapshot, collection, getDocFromServer, runTransaction } from 'firebase/firestore';
+import { getFirestore, doc, serverTimestamp, onSnapshot, collection, getDocFromServer, runTransaction } from 'firebase/firestore';
 
 // --- 專屬雲端金鑰 (Vercel 部署用) ---
 // 解決 Vercel 環境變數遮蔽問題，直接於此注入您的 Firebase 金鑰：
@@ -186,169 +186,36 @@ const DEFAULT_NEW_PROJECT = {
     shelterLength: 0, shelterCost: 0, beforeImage: '', afterImage: ''
 };
 
-// --- 由文本解析匯入之完整資料庫 ---
-const INITIAL_DATA = [
-  { id: '1', district: '中壢區', name: '中壢國小', level: '國小', status: '施工中', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 2390, startDate: '2024/12/27', endDate: '2026/03/31', agency: '都發局', source: ['局處會勘'], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '2', district: '中壢區', name: '林森國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 1890, startDate: '2026/04/01', endDate: '2026/07/01', agency: '養工處', source: ['彭俊豪(議員)'], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '3', district: '中壢區', name: '龍興國中', level: '國中', status: '規劃中', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 1000, startDate: '', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '4', district: '中壢區', name: '興國國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 300, startDate: '2026/06/01', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '5', district: '中壢區', name: '興仁國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 300, startDate: '2026/06/01', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '6', district: '中壢區', name: '中央大學', level: '大學', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 3500, startDate: '2023/10/16', endDate: '2024/07/05', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '7', district: '中壢區', name: '中平國小1期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 310, startDate: '2023/10/30', endDate: '2024/02/25', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '8', district: '中壢區', name: '中平國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 250, startDate: '2025/07/10', endDate: '2025/12/10', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '9', district: '中壢區', name: '新街國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 249, startDate: '2023/04/17', endDate: '2023/06/02', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '10', district: '中壢區', name: '內壢高中', level: '高中', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 173.5, startDate: '2024/11/05', endDate: '2025/01/10', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '11', district: '中壢區', name: '新明國中', level: '國中', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 323.3, startDate: '2024/10/29', endDate: '2024/12/25', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '12', district: '中壢區', name: '過嶺國中', level: '國中', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 140, startDate: '2024/12/15', endDate: '2025/02/28', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '13', district: '中壢區', name: '內壢國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 2623, startDate: '2025/01/21', endDate: '2026/02/05', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '14', district: '八德區', name: '大成國小', level: '國小', status: '暫緩', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 0, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '15', district: '八德區', name: '八德國中2期', level: '國中', status: '暫緩', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 2500, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '16', district: '八德區', name: '大勇國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 133, startDate: '2024/05/01', endDate: '2024/05/21', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '17', district: '八德區', name: '大忠國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 65, startDate: '2023/11/30', endDate: '2023/12/10', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '18', district: '八德區', name: '廣興國小1期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 61, startDate: '2023/12/01', endDate: '2023/12/15', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '19', district: '八德區', name: '廣興國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 400, startDate: '2025/04/01', endDate: '2025/05/15', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '20', district: '八德區', name: '大成國中', level: '國中', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 420, startDate: '2023/08/15', endDate: '2023/10/31', agency: '教育局', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '21', district: '八德區', name: '茄苳國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 643, startDate: '2024/05/04', endDate: '2024/08/10', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '22', district: '八德區', name: '八德國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 655, startDate: '2024/07/22', endDate: '2024/12/27', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '23', district: '八德區', name: '八德國中', level: '國中', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 655, startDate: '2024/07/22', endDate: '2024/12/27', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '24', district: '八德區', name: '大安國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '公路局', budgetAmount: 833, startDate: '2024/09/17', endDate: '2025/02/28', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '25', district: '八德區', name: '瑞豐國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '公路局', budgetAmount: 833, startDate: '2024/09/17', endDate: '2025/02/28', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '26', district: '平鎮區', name: '北勢國小', level: '國小', status: '規劃中', budgetSource1: '中央補助', budgetSource2: '公路局', budgetAmount: 970, startDate: '', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '27', district: '平鎮區', name: '忠貞國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 250, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '28', district: '平鎮區', name: '平南國中', level: '國中', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 250, startDate: '2026/06/01', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '29', district: '平鎮區', name: '東安國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 959, startDate: '2024/07/15', endDate: '2024/10/12', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '30', district: '平鎮區', name: '南勢國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 1050, startDate: '2024/01/15', endDate: '2024/05/15', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '31', district: '平鎮區', name: '山豐國小1期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 50, startDate: '2023/12/01', endDate: '2024/04/21', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '32', district: '平鎮區', name: '山豐國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 150, startDate: '2024/09/15', endDate: '2024/10/07', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '33', district: '平鎮區', name: '新勢國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 250, startDate: '2024/08/16', endDate: '2024/09/23', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '34', district: '平鎮區', name: '祥安國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 100, startDate: '2024/07/25', endDate: '2024/08/30', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '35', district: '平鎮區', name: '復旦國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 284, startDate: '2024/08/02', endDate: '2024/08/30', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '36', district: '平鎮區', name: '文化國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 43, startDate: '2024/04/03', endDate: '2024/04/12', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '37', district: '平鎮區', name: '義興國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 44, startDate: '2024/03/16', endDate: '2024/04/29', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '38', district: '平鎮區', name: '東安國中', level: '國中', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 959, startDate: '2024/07/05', endDate: '2024/09/07', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '39', district: '平鎮區', name: '平興國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 875, startDate: '2024/07/01', endDate: '2024/09/20', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '40', district: '平鎮區', name: '平鎮高中', level: '高中', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 1000, startDate: '2024/08/09', endDate: '2024/11/01', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '41', district: '平鎮區', name: '新榮國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 54, startDate: '2024/07/30', endDate: '2024/08/03', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '42', district: '平鎮區', name: '義民公幼', level: '幼兒園', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 350, startDate: '2024/10/14', endDate: '2025/01/09', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '43', district: '平鎮區', name: '東勢國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 200, startDate: '2025/02/06', endDate: '2025/03/31', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '44', district: '平鎮區', name: '平鎮國中', level: '國中', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 1000, startDate: '2024/08/16', endDate: '2025/06/01', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '45', district: '平鎮區', name: '育達高中', level: '高中', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 350, startDate: '2025/07/10', endDate: '2025/08/11', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '46', district: '平鎮區', name: '宋屋國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 650, startDate: '2025/09/12', endDate: '2025/12/26', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '47', district: '大園區', name: '大園國際高中', level: '高中', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 200, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '48', district: '大園區', name: '溪海國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '2026/06/01', endDate: '', agency: '交通局', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '49', district: '大園區', name: '大園國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 1470, startDate: '2023/08/18', endDate: '2023/11/22', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '50', district: '大園區', name: '五權國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 197, startDate: '2023/10/25', endDate: '2023/12/31', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '51', district: '大園區', name: '大園國中', level: '國中', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 4.5, startDate: '2024/03/15', endDate: '2024/04/05', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '52', district: '觀音區', name: '觀音國中', level: '國中', status: '規劃中', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 2000, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '53', district: '觀音區', name: '草漯國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 749, startDate: '2024/03/04', endDate: '2024/10/30', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '54', district: '觀音區', name: '育仁國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 106, startDate: '2023/11/10', endDate: '2024/03/12', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '55', district: '觀音區', name: '觀音國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 1758, startDate: '2022/07/16', endDate: '2022/12/27', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '56', district: '觀音區', name: '新坡國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 250, startDate: '2024/07/17', endDate: '2024/12/30', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '57', district: '龜山區', name: '福源國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '2026/06/01', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '58', district: '龜山區', name: '大埔國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '2026/06/01', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '59', district: '龜山區', name: '文欣國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '2026/06/01', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '60', district: '龜山區', name: '文青國中小', level: '國中', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 300, startDate: '2026/06/01', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '61', district: '龜山區', name: '大崗國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 2770, startDate: '2024/03/04', endDate: '2024/10/21', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '62', district: '龜山區', name: '大崗國中', level: '國中', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 8000, startDate: '2024/10/14', endDate: '2025/11/01', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '63', district: '龜山區', name: '大湖國小1期', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 1040, startDate: '2024/12/05', endDate: '2025/04/27', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '64', district: '龜山區', name: '大湖國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 250, startDate: '', endDate: '2024/12/19', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '65', district: '龜山區', name: '楓樹國小1期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 140, startDate: '2023/02/01', endDate: '2023/04/30', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '66', district: '龜山區', name: '楓樹國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 99, startDate: '2023/10/11', endDate: '2023/12/02', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '67', district: '龜山區', name: '光峰幼兒園', level: '幼兒園', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 75, startDate: '2023/01/30', endDate: '2023/03/29', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '68', district: '龜山區', name: '龜山幼兒園', level: '幼兒園', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 2, startDate: '2023/05/27', endDate: '2023/05/27', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '69', district: '龜山區', name: '新路國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 91, startDate: '2024/01/22', endDate: '2024/04/20', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '70', district: '龜山區', name: '龜山國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 731, startDate: '2024/08/05', endDate: '2024/12/20', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '71', district: '龜山區', name: '壽山高中', level: '高中', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 732, startDate: '2024/08/05', endDate: '2024/12/20', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '72', district: '龜山區', name: '山頂國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 600, startDate: '2024/09/10', endDate: '2024/12/27', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '73', district: '龜山區', name: '南美國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 989, startDate: '2024/08/13', endDate: '2024/12/26', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '74', district: '龜山區', name: '樂善國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 989, startDate: '2024/08/13', endDate: '2024/12/26', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '75', district: '龜山區', name: '幸福國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 220, startDate: '2023/06/13', endDate: '2023/08/22', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '76', district: '龜山區', name: '自強國小1期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 250, startDate: '2024/08/28', endDate: '2024/10/14', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '77', district: '龜山區', name: '自強國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 450, startDate: '2025/08/29', endDate: '2025/10/27', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '78', district: '龜山區', name: '龜山國中', level: '國中', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 280, startDate: '2023/11/20', endDate: '2024/08/01', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '79', district: '龜山區', name: '文華國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 1300, startDate: '2025/08/25', endDate: '2026/01/05', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '80', district: '蘆竹區', name: '南崁高中', level: '高中', status: '規劃中', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 2050, startDate: '2026/03/26', endDate: '2027/01/15', agency: '航工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '81', district: '蘆竹區', name: '南崁國中', level: '國中', status: '規劃中', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 2050, startDate: '2026/03/26', endDate: '2027/01/15', agency: '航工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '82', district: '蘆竹區', name: '外社國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 578, startDate: '2026/06/01', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '83', district: '蘆竹區', name: '新興國小', level: '國小', status: '暫緩', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 0, startDate: '', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '84', district: '蘆竹區', name: '錦興國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 1400, startDate: '2024/07/22', endDate: '2024/12/10', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '85', district: '蘆竹區', name: '山腳國小1期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 16, startDate: '2023/08/28', endDate: '2023/08/28', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '86', district: '蘆竹區', name: '山腳國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 130, startDate: '2024/02/01', endDate: '2024/04/15', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '87', district: '蘆竹區', name: '大竹國小1期', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 513, startDate: '2024/07/29', endDate: '2024/10/14', agency: '航空處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '88', district: '蘆竹區', name: '大竹國中', level: '國中', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 514, startDate: '2024/07/29', endDate: '2024/10/14', agency: '航空處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '89', district: '蘆竹區', name: '大竹國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 100, startDate: '2025/11/01', endDate: '2025/12/26', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '90', district: '蘆竹區', name: '蘆竹國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 150, startDate: '2024/06/15', endDate: '2024/07/12', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '91', district: '蘆竹區', name: '大華國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 150, startDate: '2024/06/12', endDate: '2024/07/05', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '92', district: '蘆竹區', name: '山腳國中', level: '國中', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '2025/04/07', endDate: '2025/06/30', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '93', district: '大溪區', name: '中興國小', level: '國小', status: '施工中', budgetSource1: '中央補助', budgetSource2: '公路局', budgetAmount: 981, startDate: '2025/09/02', endDate: '2026/03/31', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '94', district: '大溪區', name: '大溪國中', level: '國中', status: '暫緩', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 327, startDate: '', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '95', district: '大溪區', name: '仁和國中', level: '國中', status: '施工中', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 1423, startDate: '2026/01/23', endDate: '2026/12/30', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '96', district: '大溪區', name: '仁善國小', level: '國小', status: '施工中', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 500, startDate: '2025/05/13', endDate: '2026/04/21', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '97', district: '大溪區', name: '員樹林國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '2026/06/01', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '98', district: '大溪區', name: '僑愛國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '2026/06/01', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '99', district: '大溪區', name: '田心國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '2026/06/01', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '100', district: '大溪區', name: '福安國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '2026/06/01', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '101', district: '大溪區', name: '永福國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '2026/06/01', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '102', district: '大溪區', name: '大溪國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 1536, startDate: '2023/07/31', endDate: '2023/11/01', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '103', district: '大溪區', name: '南興國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 91, startDate: '2023/01/03', endDate: '2023/03/04', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '104', district: '大溪區', name: '內柵國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '', endDate: '2025/09/01', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '105', district: '大溪區', name: '瑞祥國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '', endDate: '2025/08/28', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '106', district: '新屋區', name: '埔頂國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 500, startDate: '2026/06/01', endDate: '2027/01/01', agency: '用地科', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '107', district: '新屋區', name: '大坡國中', level: '國中', status: '已完工', budgetSource1: '中央補助', budgetSource2: '公路局', budgetAmount: 250, startDate: '2023/11/28', endDate: '2024/05/09', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '108', district: '新屋區', name: '北湖國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '公路局', budgetAmount: 250, startDate: '2024/05/15', endDate: '2024/07/01', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '109', district: '新屋區', name: '永安國中', level: '國中', status: '已完工', budgetSource1: '中央補助', budgetSource2: '公路局', budgetAmount: 320, startDate: '2024/07/15', endDate: '2025/04/15', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '110', district: '新屋區', name: '永安國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '公路局', budgetAmount: 470, startDate: '2024/07/15', endDate: '2025/04/15', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '111', district: '新屋區', name: '東明國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '公路局', budgetAmount: 920, startDate: '2024/07/15', endDate: '2025/06/04', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '112', district: '桃園區', name: '中山國小', level: '國小', status: '暫緩', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 0, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '113', district: '桃園區', name: '會稽國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '道路基金', budgetAmount: 280, startDate: '', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '114', district: '桃園區', name: '莊敬國小', level: '國小', status: '暫緩', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 100, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '115', district: '桃園區', name: '桃園高中', level: '高中', status: '施工中', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 5900, startDate: '2025/10/30', endDate: '2026/11/23', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '116', district: '桃園區', name: '北門國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 450, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '117', district: '桃園區', name: '中埔國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 0, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '118', district: '桃園區', name: '青溪國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 0, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '119', district: '桃園區', name: '永順國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 0, startDate: '', endDate: '', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '120', district: '桃園區', name: '文昌國中', level: '國中', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 320, startDate: '2023/11/15', endDate: '2024/03/15', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '121', district: '桃園區', name: '南門國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 170, startDate: '2023/05/13', endDate: '2023/08/01', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '122', district: '桃園區', name: '桃園國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 200, startDate: '2024/07/15', endDate: '2024/08/28', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '123', district: '桃園區', name: '桃園國小1期', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 3570, startDate: '2024/12/27', endDate: '2025/09/01', agency: '都發局', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '124', district: '桃園區', name: '大業國小1期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 471, startDate: '2023/12/26', endDate: '2024/05/15', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '125', district: '桃園區', name: '大業國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 0, startDate: '2025/01/06', endDate: '2025/02/26', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '126', district: '桃園區', name: '東門國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 250, startDate: '2023/09/01', endDate: '2023/10/15', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '127', district: '桃園區', name: '建德國小1期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 490, startDate: '2023/07/01', endDate: '2023/08/29', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '128', district: '桃園區', name: '福豐國中', level: '國中', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 490, startDate: '2023/07/01', endDate: '2023/08/29', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '129', district: '桃園區', name: '建德國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 600, startDate: '2025/07/30', endDate: '2025/10/22', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '130', district: '桃園區', name: '中興國中', level: '國中', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 457, startDate: '2024/07/31', endDate: '2024/12/15', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '131', district: '桃園區', name: '文山國小1期', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 457, startDate: '2024/07/31', endDate: '2024/12/15', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '132', district: '桃園區', name: '文山國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 400, startDate: '2025/01/06', endDate: '2025/04/07', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '133', district: '桃園區', name: '龍山國小1期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 23, startDate: '2023/12/12', endDate: '2023/12/18', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '134', district: '桃園區', name: '龍山國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 300, startDate: '2025/01/24', endDate: '2025/03/11', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '135', district: '桃園區', name: '同安國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 600, startDate: '2025/07/08', endDate: '2025/09/22', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '136', district: '桃園區', name: '復興非營利幼兒園', level: '幼兒園', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 100, startDate: '2025/08/25', endDate: '2025/09/17', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '137', district: '桃園區', name: '青溪國中', level: '國中', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 0, startDate: '', endDate: '2025/10/31', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '138', district: '桃園區', name: '桃園市立桃園幼兒園', level: '幼兒園', status: '已完工', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 100, startDate: '2025/10/31', endDate: '2025/11/29', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '139', district: '楊梅區', name: '瑞埔國小2期', level: '國小', status: '規劃中', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 1500, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '140', district: '楊梅區', name: '治平高中', level: '高中', status: '規劃中', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 1500, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '141', district: '楊梅區', name: '楊梅國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 300, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '142', district: '楊梅區', name: '楊明國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 0, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '143', district: '楊梅區', name: '瑞埔國小1期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 200, startDate: '2024/01/31', endDate: '2024/03/11', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '144', district: '楊梅區', name: '瑞梅國小1期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 80, startDate: '2023/07/12', endDate: '2023/08/22', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '145', district: '楊梅區', name: '瑞梅國小2期', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 23, startDate: '2023/12/20', endDate: '2023/12/31', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '146', district: '楊梅區', name: '瑞塘國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 90, startDate: '2024/01/15', endDate: '2024/02/19', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '147', district: '龍潭區', name: '雙龍國小', level: '國小', status: '規劃中', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 2000, startDate: '2026/03/16', endDate: '2026/08/08', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '148', district: '龍潭區', name: '龍星國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 145, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '149', district: '龍潭區', name: '龍潭國小', level: '國小', status: '規劃中', budgetSource1: '中央補助', budgetSource2: '國土署', budgetAmount: 1500, startDate: '', endDate: '', agency: '客家事務局', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '150', district: '龍潭區', name: '龍潭高中', level: '高中', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 1500, startDate: '2026/03/16', endDate: '2026/08/08', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '151', district: '龍潭區', name: '三和國小', level: '國小', status: '規劃中', budgetSource1: '市府預算', budgetSource2: '公務預算', budgetAmount: 0, startDate: '', endDate: '', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '152', district: '龍潭區', name: '高原國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 250, startDate: '2024/03/01', endDate: '2024/04/30', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '153', district: '龍潭區', name: '諾瓦國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '統籌分配', budgetAmount: 62, startDate: '2023/11/01', endDate: '2023/11/30', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '154', district: '龍潭區', name: '龍潭國中', level: '國中', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 200, startDate: '2023/07/07', endDate: '2023/08/31', agency: '區公所', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '155', district: '復興區', name: '羅浮高中', level: '高中', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 125, startDate: '2024/05/10', endDate: '2024/08/23', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '156', district: '復興區', name: '羅浮國中', level: '國中', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 125, startDate: '2024/05/10', endDate: '2024/08/23', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '157', district: '復興區', name: '羅浮國小', level: '國小', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 125, startDate: '2024/05/10', endDate: '2024/08/23', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '158', district: '復興區', name: '羅浮附幼', level: '幼兒園', status: '已完工', budgetSource1: '市府預算', budgetSource2: '其他基金', budgetAmount: 125, startDate: '2024/05/10', endDate: '2024/08/23', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-  { id: '159', district: '復興區', name: '霞雲國小', level: '國小', status: '已完工', budgetSource1: '中央補助', budgetSource2: '公路局', budgetAmount: 400, startDate: '2025/01/15', endDate: '2025/02/26', agency: '養工處', source: [], features: { pole: false, shelter: false, light: false, pickup: false }, scheduleMonth: '', isExcluded: false, isNotApproved: false, shelterLength: 0, shelterCost: 0 },
-];
-
+const backupKey = 'ty_confirmed_v1'
+const stamp = () => new Date().toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})
+function versionOf(data) {
+  return JSON.stringify([data.revision || 0,data.projects,data.logs || [],data.sheetSummary || null])
+}
+function assertCurrent(data, expected) {
+  if (!data || versionOf(data)!==expected) throw Error('雲端資料已變更，請重新比對後再操作。')
+}
+function nextRevision(current){
+  return {revision:(Number(current.revision)||0)+1, updatedAt:serverTimestamp()}
+}
+function readBackup(){
+  try {
+    const copy=JSON.parse(localStorage.getItem(backupKey))
+    if(Array.isArray(copy?.projects)) return copy
+  } catch {}
+  return null
+}
+function OfflineView({reason}) {
+  const [copy,setCopy]=useState(null)
+  return <main className="min-h-screen bg-slate-100 p-6 text-slate-800">
+    <section className="max-w-3xl mx-auto bg-white shadow rounded-xl p-6">
+      <h1 className="text-xl font-bold">桃園市通學廊道戰情儀錶板</h1>
+      <p role="status" className="my-4">{reason || '雲端資料載入中…'}</p>
+      {reason && <><button className="bg-teal-700 text-white rounded p-2" onClick={()=>window.location.reload()}>重新連線</button>
+      <button className="p-2" onClick={()=>setCopy(readBackup()||{})}>查看本機備份（唯讀）</button>
+      {copy && (copy.projects ? <><p>本機備份 · {copy.time} · {copy.projects.length} 筆，可能不是最新資料</p>
+      <table className="w-full text-left"><thead><tr><th>行政區</th><th>案件</th><th>進度</th></tr></thead><tbody>{copy.projects.map((p,i)=><tr key={i}><td>{p.district}</td><td>{p.name}</td><td>{p.status}</td></tr>)}</tbody></table></>:<p>此裝置沒有經雲端確認的備份。</p>)}</>}
+    </section></main>
+}
 
 function buildPreview(current,{items,areas}) {
   const aliases={'義民公幼公托館(義民社福館)':'義民公幼','文青國中':'文青國中小','埔頂國小(用地科拓寬案)':'埔頂國小','桃園國小2期(民族路側)':'桃園國小','龍潭高中\\(同雙龍)':'龍潭高中','羅浮附幼園':'羅浮附幼'}
@@ -405,7 +272,7 @@ function CorridorSync({user,projects}) {
         const snap=await getDocFromServer(ref)
         const current=snap.data().projects
         const result=buildPreview(current,data)
-        setPreview({...result,original:JSON.stringify(current),source:JSON.stringify(data)})
+        setPreview({...result,original:versionOf(snap.data()),source:JSON.stringify(data)})
         return
       }
       if(preview.source!==JSON.stringify(data))throw Error('總表已變動，請重新預覽')
@@ -413,10 +280,10 @@ function CorridorSync({user,projects}) {
       const time=new Date().toLocaleString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'})
       await runTransaction(db,async tx=>{
         const current=(await tx.get(ref)).data()
-        if(JSON.stringify(current.projects)!==preview.original)throw Error('雲端資料已變動，請重新預覽')
+        assertCurrent(current,preview.original)
         const log={time,user:user.uid,action:'同步通學廊道 '+preview.next.length+' 筆，備份 '+backup.id}
         tx.set(backup,current)
-        tx.update(ref,{projects:preview.next,logs:[log,...(current.logs||[])].slice(0,200),sheetSummary:{areas:data.areas.map(([district,total,done])=>({district,total,done})),time}})
+        tx.update(ref,{...nextRevision(current),projects:preview.next,logs:[log,...(current.logs||[])].slice(0,200),sheetSummary:{areas:data.areas.map(([district,total,done])=>({district,total,done})),time}})
       })
       setPreview(null)
       setMessage('已同步 '+preview.next.length+' 筆，原資料已備份')
@@ -471,28 +338,15 @@ export default function App() {
     reader.readAsDataURL(file);
   };
 
-  // --- 系統狀態 (強化：本機與雲端雙軌載入) ---
-  const loadLocalData = () => {
-      if (typeof window !== 'undefined') {
-          try {
-              const saved = localStorage.getItem('ty_projects_backup');
-              if (saved) return JSON.parse(saved);
-          } catch(e) { console.error("本機備份讀取失敗", e); }
-      }
-      return INITIAL_DATA;
-  };
-  
-  const loadLocalLogs = () => {
-      if (typeof window !== 'undefined') {
-          try {
-              const saved = localStorage.getItem('ty_logs_backup');
-              if (saved) return JSON.parse(saved);
-          } catch(e) {}
-      }
-      return [];
-  };
+  const [projects,setProjects]=useState([])
+  const [baseline,setBaseline]=useState('')
+  const confirmed=useRef('')
+  const editing=useRef('')
+  const writing=useRef(false)
+  const [info,setInfo]=useState(null)
+  const [receipt,setReceipt]=useState('')
+  const [backupFailed,setBackupFailed]=useState(false)
 
-  const [projects, setProjects] = useState(INITIAL_DATA); // 初始強制用預設值，避免 Error 418
   const [auditLogs, setAuditLogs] = useState([]);
   const [user, setUser] = useState(null);
   const [isSyncing, setIsSyncing] = useState(false); // 新增：儲存狀態
@@ -522,17 +376,6 @@ export default function App() {
   
   const [currentDate, setCurrentDate] = useState('');
   
-  // 畫面載入後，才把本機備份蓋上去 (避免 Error 418)
-  useEffect(() => {
-    const localProjects = loadLocalData();
-    const localLogs = loadLocalLogs();
-    if (localProjects && localProjects.length > 0) {
-        setProjects(localProjects);
-    }
-    if (localLogs && localLogs.length > 0) {
-        setAuditLogs(localLogs);
-    }
-  }, []);
 
   useEffect(() => {
       const today = new Date();
@@ -564,93 +407,68 @@ export default function App() {
     };
     initAuth();
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-        setUser(currentUser);
+        setUser(currentUser); if(!currentUser){confirmed.current='';setBaseline('');setInfo(null)}
         if (currentUser) setCloudError(''); // 登入成功，清除錯誤
     });
     return () => unsubscribe();
   }, []);
 
-  useEffect(() => {
-    if (!user || !db) return; // 防呆：若無 Firebase 實例則跳過
-    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'taoyuan_db', 'main_data');
-    const unsubscribe = onSnapshot(docRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        let cloudProjects = data.projects || INITIAL_DATA;
-        
-        // 自動修復機制：如果雲端資料庫被先前的少量測試資料覆蓋，自動還原回 159 筆完整資料
-        if (cloudProjects.length < 10) {
-            cloudProjects = INITIAL_DATA;
-            setDoc(docRef, { projects: INITIAL_DATA, logs: data.logs || [] }, { merge: true });
-        }
-        
-        // 確保讀取的資料有 features 預設值，避免舊資料 undefined 報錯
-        const safeProjects = cloudProjects.map(p => ({
-            ...p,
-            features: p.features || { pole: false, light: false, pickup: false, shelter: false },
-            shelterLength: p.shelterLength || 0,
-            shelterCost: p.shelterCost || 0
-        }));
-        setSummary(data.sheetSummary || null);setProjects(safeProjects);
-        setAuditLogs(data.logs || []);
-      } else {
-        // 資料庫為空，初始化資料
-        setDoc(docRef, { 
-            projects: INITIAL_DATA, 
-            logs: [{ time: new Date().toLocaleString('zh-TW', { hour12: false }), action: '建立資料庫架構與初始化資料', user: user.uid }] 
-        });
+  useEffect(()=>{
+    if(!user||!db)return
+    let active=true
+    const ref=doc(db,'artifacts',appId,'public','data','taoyuan_db','main_data')
+    const offline=()=>setCloudError('連線中斷，暫停寫入。')
+    window.addEventListener('offline',offline)
+    const stop=onSnapshot(ref,{includeMetadataChanges:true},snap=>{
+      if(!active || snap.metadata.hasPendingWrites)return
+      if(snap.metadata.fromCache){if(confirmed.current || !navigator.onLine)offline();return}
+      const data=snap.data()
+      if(!Array.isArray(data?.projects) || !data.projects.every(p=>p && p.id!=null && p.name)){
+        setCloudError('雲端資料缺少必要欄位，已停止載入，未覆寫資料。');return
       }
-    }, (error) => {
-        console.error("Firestore 同步錯誤:", error);
-        setCloudError('資料庫拒絕存取 (請去 Firebase 後台將 Rules 改為 allow read, write: if true;)');
-    });
-    
-    return () => unsubscribe();
-  }, [user]);
-
-  // 統一的寫入雲端與紀錄 Audit Log 函數 (強化：雙軌儲存)
-  const persistData = async (newProjects, actionDesc) => {
-    setProjects(newProjects); // Optimistic UI: 畫面立刻反應，不卡頓
-    
-    const newLog = {
-        time: new Date().toLocaleString('zh-TW', { hour12: false }),
-        action: actionDesc,
-        user: user ? user.uid : 'local-user'
-    };
-    const updatedLogs = [newLog, ...auditLogs].slice(0, 200);
-    setAuditLogs(updatedLogs);
-
-    // --- 強化核心：永遠備份至本機 LocalStorage，防止雲端斷線 ---
-    try {
-        localStorage.setItem('ty_projects_backup', JSON.stringify(newProjects));
-        localStorage.setItem('ty_logs_backup', JSON.stringify(updatedLogs));
-    } catch (e) {
-        console.error("本機備份失敗:", e);
+      const time=stamp()
+      const version=versionOf(data)
+      confirmed.current=version
+      setBaseline(version)
+      setProjects(data.projects.map(p=>({...p,features:p.features||{pole:false,light:false,pickup:false,shelter:false},shelterLength:p.shelterLength||0,shelterCost:p.shelterCost||0})))
+      setAuditLogs(data.logs||[])
+      setSummary(data.sheetSummary||null)
+      setInfo({revision:data.revision||0,time,updated:data.updatedAt?.toDate?.().toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})||''})
+      setCloudError('')
+      try{localStorage.setItem(backupKey,JSON.stringify({time,projects:data.projects}));setBackupFailed(false)}
+      catch{setBackupFailed(true)}
+    },()=>setCloudError('雲端讀取失敗，請檢查連線及讀取權限。'))
+    return ()=>{active=false;stop();window.removeEventListener('offline',offline)}
+  },[user])
+  useEffect(()=>{
+    if(baseline && user)return
+    const timer=setTimeout(()=>setCloudError(old=>old||'連線逾時，尚未取得雲端資料。'),15000)
+    return ()=>clearTimeout(timer)
+  },[baseline,user])
+  const persistData=async(newProjects,actionDesc,expected=baseline,replace=false)=>{
+    if(writing.current)return false
+    if(!user||!db||cloudError||!navigator.onLine||!expected||expected!==confirmed.current){
+      alert('連線中斷或資料版本已更新。請重新連線或重新開啟案件再編輯。');return false
     }
-
-    if (!user || !db) {
-        alert(`⚠️ 警告：雲端連線失敗 (${cloudError || '未登入'})！\n目前您修改的資料僅存在您的【本機電腦】中，其他人無法看到。請依照右上方紅字指示修復 Firebase 設定。`);
-        return; 
-    }
-    
-    try {
-        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'taoyuan_db', 'main_data');
-        await setDoc(docRef, { projects: newProjects, logs: updatedLogs }, { merge: true });
-    } catch (error) {
-        console.error("儲存至雲端失敗:", error);
-        alert("❌ 雲端同步失敗！請檢查 Firebase 權限規則。\n詳細錯誤：" + error.message);
-    }
-  };
-
-  // --- 新增：強制更新儲存功能 ---
-  const handleForceSync = async () => {
-      setIsSyncing(true);
-      await persistData(projects, "使用者手動觸發【更新儲存】");
-      setTimeout(() => {
-          setIsSyncing(false);
-          alert("✅ 資料已成功強制儲存至本機備份！\n即使尚未連線雲端，下次開啟仍將自動接續本次進度。");
-      }, 800);
-  };
+    writing.current=true
+    setIsSyncing(true)
+    setReceipt('')
+    try{
+      const ref=doc(db,'artifacts',appId,'public','data','taoyuan_db','main_data')
+      await runTransaction(db,async tx=>{
+        const current=(await tx.get(ref)).data()
+        assertCurrent(current,expected)
+        const log={time:stamp(),action:actionDesc,user:user.uid}
+        tx.update(ref,{...nextRevision(current),projects:newProjects,logs:[log,...(current.logs||[])].slice(0,200),...(replace?{sheetSummary:null}:{})})
+      })
+      setReceipt('雲端已儲存 · '+stamp())
+      return true
+    }catch(e){
+      alert('未確認儲存成功，請重新核對雲端資料。'+e.message)
+      return false
+    }finally{writing.current=false;setIsSyncing(false)}
+  }
+  const handleForceSync=()=>persistData(projects,'手動更新儲存')
 
   // --- AI 戰情特助 State ---
   const [isAIOpen, setIsAIOpen] = useState(false);
@@ -832,12 +650,12 @@ export default function App() {
       persistData(updated, `變更 ${proj.name} 的核定狀態為：${!proj.isNotApproved ? '不核定' : '核定'}`); 
   };
   
-  const handleAddNewProject = () => {
+  const handleAddNewProject = async () => {
     if (!newProject.name.trim()) { alert('請輸入學校/案件名稱'); return; }
     const newId = Date.now().toString();
     const projectToAdd = { ...newProject, id: newId };
     const updated = [projectToAdd, ...projects];
-    persistData(updated, `系統新增了案件：${newProject.name}`);
+    if(!await persistData(updated, "新增案件："+newProject.name))return
     setIsAddModalOpen(false);
     setNewProject(DEFAULT_NEW_PROJECT);
   };
@@ -846,7 +664,7 @@ export default function App() {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const text = event.target.result;
       const lines = text.split('\n');
       const newProjects = [];
@@ -872,7 +690,7 @@ export default function App() {
         });
       }
       if (newProjects.length > 0) {
-        persistData(newProjects, `批次匯入了 ${newProjects.length} 筆資料 (CSV覆蓋)`);
+        if(!await persistData(newProjects,"CSV 覆蓋 "+newProjects.length+" 筆",baseline,true))return
         alert(`成功匯入 ${newProjects.length} 筆資料並同步至雲端`);
       }
     };
@@ -1097,7 +915,7 @@ export default function App() {
                             <td className="p-2 border-b text-center screen-only" onClick={() => handleToggleExclude(p.id)}><div className="flex items-center justify-center cursor-pointer">{p.isExcluded ? <CheckSquare className="w-5 h-5 text-red-500"/> : <Square className="w-5 h-5 text-gray-300"/>}</div></td>
                             <td className="p-2 border-b text-center">{p.district}</td>
                             <td className="p-2 border-b text-xs text-gray-500 text-center">{p.level}</td>
-                            <td className="p-2 border-b font-medium text-blue-600 screen-only cursor-pointer hover:underline" onClick={() => setSelectedProject({...p})}>{p.name} {isDuplicateName(p.name) && <span className="ml-1 text-[10px] bg-red-100 text-red-600 px-1 rounded inline-block">重複案</span>}</td>
+                            <td className="p-2 border-b font-medium text-blue-600 screen-only cursor-pointer hover:underline" onClick={() => {editing.current=baseline;setSelectedProject({...p})}}>{p.name} {isDuplicateName(p.name) && <span className="ml-1 text-[10px] bg-red-100 text-red-600 px-1 rounded inline-block">重複案</span>}</td>
                             <td className="p-2 border-b font-medium text-blue-800 print-only hidden">{p.name} {isDuplicateName(p.name) && <span className="ml-1 text-[10px] text-red-600">(重複案)</span>}</td>
                             <td className="p-2 border-b text-center"><span className={p.status === '已完工' ? 'text-green-600 font-bold bg-green-50 px-2 py-1 rounded print-bg-green-50' : p.status === '暫緩' ? 'text-gray-400' : ''}>{p.status}</span></td>
                             
@@ -1378,9 +1196,9 @@ return <p key={a.district} className={n===a.done?'text-gray-600':'text-amber-700
                         <button className="flex items-center px-4 py-2 bg-gradient-to-r from-blue-500 to-indigo-600 text-white font-bold rounded-lg shadow-md hover:shadow-lg transition-transform hover:-translate-y-0.5" onClick={() => setPromoProject(selectedProject)}>
                             <ImageIcon className="w-4 h-4 mr-2"/> 產生宣傳圖卡
                         </button>
-                        <button className="px-6 py-2 bg-pink-500 text-white font-bold rounded-lg shadow-md hover:bg-pink-600 hover:shadow-lg transition-all" onClick={() => {
+                        <button className="px-6 py-2 bg-pink-500 text-white font-bold rounded-lg shadow-md hover:bg-pink-600 hover:shadow-lg transition-all" onClick={async () => {
                             const updated = projects.map(p => p.id === selectedProject.id ? selectedProject : p);
-                            persistData(updated, `更新了案件 ${selectedProject.name} 的詳細資訊`);
+                            if(!await persistData(updated,"更新案件："+selectedProject.name,editing.current))return
                             setSelectedProject(null);
                         }}>完成儲存</button>
                     </div>
@@ -1796,12 +1614,13 @@ return <p key={a.district} className={n===a.done?'text-gray-600':'text-amber-700
     </div>
   );
 
+  if(!info||!user||cloudError)return <OfflineView reason={cloudError}/>
   return (
     <>
     {/* ========================================== */}
     {/* 【正常螢幕操作介面】 (包含主系統隱藏邏輯) */}
     {/* ========================================== */}
-    <div className={`flex h-screen bg-gray-100 font-sans text-gray-800 relative overflow-hidden ${promoProject ? 'print:hidden' : 'screen-only'}`}>
+    <div className={`ty-shell flex h-screen bg-gray-100 font-sans text-gray-800 relative overflow-hidden ${promoProject ? 'print:hidden' : 'screen-only'}`}>
       <aside className="w-64 bg-gray-900 text-white flex flex-col shadow-xl z-20 flex-shrink-0">
         <div className="p-6 border-b border-gray-800 flex items-center justify-between">
             <div className="flex items-center">
@@ -1826,7 +1645,7 @@ return <p key={a.district} className={n===a.done?'text-gray-600':'text-amber-700
       </aside>
 
       <main className="flex-1 flex flex-col h-full overflow-hidden relative">
-        <header className="bg-white h-16 shadow-sm flex items-center justify-between px-6 z-10 flex-shrink-0">
+        <header className="bg-white min-h-16 flex-wrap gap-2 py-2 shadow-sm flex items-center justify-between px-6 z-10 flex-shrink-0">
             <div className="flex items-center">
                 <h2 className="text-xl font-bold text-gray-700 flex items-center">
                     {activeTab === 'dashboard' && '首頁 / 戰情儀錶板'}
@@ -1837,7 +1656,7 @@ return <p key={a.district} className={n===a.done?'text-gray-600':'text-amber-700
                 </h2>
                 <span className="ml-4 bg-pink-50 text-pink-700 px-3 py-1 rounded-full text-xs font-bold border border-pink-100 flex items-center shadow-sm"><Calendar className="w-3 h-3 mr-1"/> {currentDate}</span>
             </div>
-            <div className="flex items-center space-x-3">
+            <div className="flex flex-wrap items-center gap-2">
                 <CorridorSync user={user} projects={projects}/>
                 <button onClick={handleForceSync} disabled={isSyncing} className={`flex items-center px-4 py-1.5 rounded-lg shadow-md transition-all text-sm font-bold ${isSyncing ? 'bg-indigo-400 text-white cursor-wait' : 'bg-indigo-600 text-white hover:bg-indigo-700 hover:shadow-lg hover:-translate-y-0.5 shadow-indigo-500/30'}`}>
                     <RefreshCw className={`w-4 h-4 mr-2 ${isSyncing ? 'animate-spin' : ''}`}/>
@@ -1847,7 +1666,7 @@ return <p key={a.district} className={n===a.done?'text-gray-600':'text-amber-700
                 {/* --- 🚀 強化：動態雲端連線狀態指示器 (系統照妖鏡) --- */}
                 <span className={`flex items-center text-xs font-bold px-3 py-1.5 rounded border shadow-sm ${user && db && !cloudError ? 'text-green-700 bg-green-50 border-green-200' : 'text-red-700 bg-red-50 border-red-200 animate-pulse'}`} title={cloudError || '已成功連線至 Firebase'}>
                     <Database className="w-3 h-3 mr-1"/> 
-                    {user && db && !cloudError ? '☁️ 雲端已連線 (雙軌保護)' : `❌ 雲端斷線: ${cloudError || '未登入'}`}
+                    {isSyncing?'雲端儲存中…':'雲端已連線 · 版本 '+info.revision}
                 </span>
                 
                 <button onClick={openPrintConfig} className="flex items-center bg-gray-800 text-white px-3 py-1.5 rounded-lg shadow hover:bg-gray-700 transition-colors text-sm font-bold shadow-gray-500/50 ml-1">
@@ -1855,7 +1674,11 @@ return <p key={a.district} className={n===a.done?'text-gray-600':'text-amber-700
                 </button>
             </div>
         </header>
-
+        <div className="px-4 py-2 bg-teal-50 text-teal-900 text-xs flex-shrink-0" role="status">
+          最後同步（臺灣） {info.time}　{info.updated && '資料更新 '+info.updated}　{receipt}
+          {backupFailed && ' 本機備份失敗，請檢查儲存空間。'}
+        </div>
+        <style>{'@media(max-width:760px){.ty-shell{flex-direction:column;height:100dvh}.ty-shell>aside{width:100%;flex-direction:row;overflow:auto}.ty-shell>aside>div{display:none}.ty-shell>aside nav{display:flex;padding:4px;overflow:auto}.ty-shell>aside nav button{white-space:nowrap;width:auto;margin:0;padding:8px;font-size:13px}.ty-shell>main{min-height:0}.ty-shell header{padding:6px;max-height:35vh;overflow:auto}.ty-shell header>div:first-child{display:none}.ty-shell header button{font-size:12px;padding:6px}.ty-shell main>div.overflow-auto{padding:10px}}'}</style>
         <div className="flex-1 overflow-auto p-6 scroll-smooth bg-gray-50/50">
             {activeTab === 'dashboard' && renderDashboard()}
             {activeTab === 'central' && renderCentral()}
