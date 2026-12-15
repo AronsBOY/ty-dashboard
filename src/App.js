@@ -189,7 +189,10 @@ const DEFAULT_NEW_PROJECT = {
 const backupKey = 'ty_confirmed_v1'
 const stamp = () => new Date().toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})
 function versionOf(data) {
-  return JSON.stringify([data.revision || 0,data.projects,data.logs || [],data.sheetSummary || null])
+  return JSON.stringify([data.revision || 0,data.projects,data.logs || [],data.sheetSummary || null], (key,value)=>{
+    if(!value || typeof value!=='object' || Array.isArray(value)) return value
+    return Object.fromEntries(Object.keys(value).sort().map(field=>[field,value[field]]))
+  })
 }
 function assertCurrent(data, expected) {
   if (!data || versionOf(data)!==expected) throw Error('雲端資料已變更，請重新比對後再操作。')
